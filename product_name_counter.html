@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>商品名稱統計</title>
+<style>
+*{box-sizing:border-box}body{margin:0;padding:34px 16px 60px;background:#f5f5f7;color:#1d1d1f;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans TC",sans-serif}
+main{max-width:960px;margin:auto}.brand{font-size:13px;font-weight:700;letter-spacing:.08em;color:#6e6e73;margin-bottom:30px}
+h1{font-size:clamp(30px,5vw,40px);letter-spacing:-.04em;margin:0 0 10px}.intro{color:#6e6e73;line-height:1.7;margin:0 0 26px}
+.card{background:white;border:1px solid #e7e7eb;border-radius:18px;padding:22px;margin:18px 0;box-shadow:0 4px 16px #00000005}
+.drop{border:1.5px dashed #c7c7cc;border-radius:14px;background:#fafafa;padding:34px 16px;text-align:center;cursor:pointer;transition:background .18s,border-color .18s,transform .18s}
+.drop:hover{border-color:#0071e3;background:#f4f8ff}
+.drop.dragover{border:2px dashed #0071e3;background:#eaf3ff;transform:scale(1.01)}
+.drop .symbol{font-size:34px}.drop strong{display:block;margin:9px 0;font-size:17px}.hint{font-size:13px;color:#86868b;line-height:1.7}
+input{font:inherit;max-width:100%;margin-top:14px}#file{display:none}#filename{margin-top:12px;min-height:20px}
+.pick-button{display:inline-block;margin-top:15px;padding:10px 17px;border:0;border-radius:999px;background:#0071e3;color:white;font:inherit;font-size:14px;font-weight:600;cursor:pointer}
+.pick-button:hover{background:#0062c4}.drop-note{margin-top:10px;font-size:12px;color:#86868b}
+.summary{display:grid;grid-template-columns:repeat(2,1fr);gap:12px}.metric{padding:17px;background:#f5f5f7;border-radius:13px}.metric span{display:block;color:#6e6e73;font-size:13px}.metric b{display:block;font-size:30px;margin-top:5px;font-variant-numeric:tabular-nums}
+h2{font-size:19px;margin:0}.heading{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:16px}.subtle{font-size:13px;color:#86868b}
+table{width:100%;border-collapse:collapse;table-layout:fixed}th,td{padding:14px 12px;border-bottom:1px solid #eee;text-align:left;vertical-align:top;font-size:14px;overflow-wrap:anywhere}th{background:#fafafa;color:#6e6e73;font-weight:600}td:last-child,th:last-child{text-align:right;width:100px;white-space:nowrap}tbody tr:last-child td{border-bottom:0}.qty{font-size:17px;font-weight:700;font-variant-numeric:tabular-nums}
+.empty{text-align:center;color:#86868b;padding:30px 12px}.error{display:none;background:#fff1f0;color:#b42318;padding:12px;border-radius:10px;margin-top:14px;font-size:13px}
+.foot{font-size:12px;color:#86868b;line-height:1.7;margin-top:14px}
+@media(max-width:600px){body{padding:22px 11px}.card{padding:16px}th,td{padding:11px 8px;font-size:13px}td:last-child,th:last-child{width:72px}.metric b{font-size:25px}}
+</style>
+</head>
+<body>
+<main>
+<div class="brand">PRODUCT · COUNTING</div>
+<h1>商品名稱統計</h1>
+<p class="intro">上傳核銷報表後，系統會逐筆讀取「商品名稱」，將名稱完全相同的項目合併，並計算各商品出現的筆數。</p>
+<section class="card">
+  <div class="drop" id="dropZone" role="button" tabindex="0" aria-label="拖曳 Excel 檔案至此處，或點擊選擇檔案">
+    <div class="symbol">⇧</div>
+    <strong>將 Excel 檔案拖曳至此處</strong>
+    <div class="hint">也可以點擊下方按鈕選擇檔案<br>支援 .xls、.xlsx、.csv、.tsv</div>
+    <button class="pick-button" id="pickButton" type="button">選擇檔案</button>
+    <div class="drop-note">檔案只會在你的瀏覽器本機處理，不會上傳至網站伺服器。</div>
+    <input id="file" type="file" accept=".xls,.xlsx,.csv,.tsv">
+    <div id="filename" class="hint" aria-live="polite"></div>
+  </div>
+  <div id="error" class="error" role="alert"></div>
+</section>
+<section class="card">
+  <div class="summary">
+    <div class="metric"><span>商品總筆數</span><b id="total">—</b></div>
+    <div class="metric"><span>不同商品名稱</span><b id="kinds">—</b></div>
+  </div>
+</section>
+<section class="card">
+  <div class="heading"><h2>統計結果</h2><span id="resultInfo" class="subtle">尚未匯入資料</span></div>
+  <div style="overflow-x:auto">
+    <table>
+      <thead><tr><th style="width:58px">項次</th><th>商品名稱</th><th>數量</th></tr></thead>
+      <tbody id="tbody"><tr><td colspan="3" class="empty">請先上傳 Excel 檔案</td></tr></tbody>
+    </table>
+  </div>
+  <p class="foot">統計方式：只依「商品名稱」欄位判斷。商品名稱文字完全相同才會合併計數；名稱不同，即使只有一個字或符號不同，也會分開統計。每一筆資料列計為 1 個項目。</p>
+</section>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+function headerKey(v){return String(v??'').trim().replace(/\s+/g,'');}
+function error(msg){$('error').textContent=msg;$('error').style.display='block';}
+function escapeHTML(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+function parseTSVorCSV(txt){
+  txt=txt.replace(/^\uFEFF/,'');
+  const first=txt.split(/\r?\n/,1)[0]||'';
+  const tab=(first.match(/\t/g)||[]).length,comma=(first.match(/,/g)||[]).length;
+  const delimiter=tab>=comma?'\t':',';
+  const lines=txt.split(/\r?\n/).filter(line=>line.trim()!=='');
+  function parseLine(line){
+    let out=[],v='',q=false;
+    for(let i=0;i<line.length;i++){
+      const c=line[i];
+      if(c==='"'&&q&&line[i+1]==='"'){v+='"';i++;}
+      else if(c==='"')q=!q;
+      else if(c===delimiter&&!q){out.push(v);v='';}
+      else v+=c;
+    }
+    out.push(v);return out;
+  }
+  const heads=parseLine(lines.shift()).map(x=>x.trim());
+  return lines.map(line=>{const vals=parseLine(line),o={};heads.forEach((h,i)=>o[h]=vals[i]??'');return o;});
+}
+async function readRows(file){
+  const buf=await file.arrayBuffer(),bytes=new Uint8Array(buf);
+  const ole=bytes[0]===0xD0&&bytes[1]===0xCF&&bytes[2]===0x11&&bytes[3]===0xE0;
+  const zip=bytes[0]===0x50&&bytes[1]===0x4B;
+  if(ole||zip){
+    if(!window.XLSX)throw new Error('Excel 讀取程式載入失敗，請確認網路連線後重新整理頁面。');
+    const wb=XLSX.read(buf,{type:'array'});
+    const ws=wb.Sheets[wb.SheetNames[0]];
+    if(!ws)throw new Error('找不到 Excel 工作表。');
+    return XLSX.utils.sheet_to_json(ws,{defval:'',raw:true});
+  }
+  let txt;
+  try{txt=new TextDecoder('big5').decode(bytes);}catch(e){txt=new TextDecoder('utf-8').decode(bytes);}
+  return parseTSVorCSV(txt);
+}
+function render(rows){
+  const counts=new Map();
+  rows.forEach(row=>{
+    const name=String(row).trim();
+    if(name)counts.set(name,(counts.get(name)||0)+1);
+  });
+  const list=[...counts.entries()].sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0],'zh-Hant'));
+  $('total').textContent=rows.length.toLocaleString('zh-TW');
+  $('kinds').textContent=list.length.toLocaleString('zh-TW');
+  $('resultInfo').textContent=`共 ${list.length} 種商品`;
+  $('tbody').innerHTML=list.length?list.map(([name,n],i)=>`<tr><td>${i+1}</td><td>${escapeHTML(name)}</td><td class="qty">${n.toLocaleString('zh-TW')}</td></tr>`).join(''):'<tr><td colspan="3" class="empty">沒有可統計的商品名稱</td></tr>';
+}
+async function processFile(file){
+  if(!file)return;
+  $('error').style.display='none';
+  $('filename').textContent='正在讀取 '+file.name+'…';
+  try{
+    const ext=(file.name.split('.').pop()||'').toLowerCase();
+    if(!['xls','xlsx','csv','tsv'].includes(ext)){
+      throw new Error('檔案格式不支援，請使用 .xls、.xlsx、.csv 或 .tsv。');
+    }
+    const data=await readRows(file);
+    if(!data.length)throw new Error('檔案中沒有資料。');
+    const keys=Object.keys(data[0]||{});
+    const key=keys.find(k=>headerKey(k)==='商品名稱');
+    if(!key)throw new Error('找不到「商品名稱」欄位，請確認第一列欄位名稱。');
+    const names=data.map(r=>String(r[key]??'').trim()).filter(Boolean);
+    if(!names.length)throw new Error('「商品名稱」欄位沒有可統計的內容。');
+    render(names);
+    $('filename').textContent=`已載入：${file.name}（${names.length} 筆商品資料）`;
+  }catch(err){
+    $('filename').textContent='';
+    error(err.message||'讀取檔案時發生錯誤。');
+  }
+}
+const dropZone=$('dropZone');
+const fileInput=$('file');
+$('pickButton').addEventListener('click',e=>{
+  e.stopPropagation();
+  fileInput.click();
+});
+dropZone.addEventListener('click',e=>{
+  if(e.target!==$('pickButton'))fileInput.click();
+});
+dropZone.addEventListener('keydown',e=>{
+  if(e.key==='Enter'||e.key===' '){
+    e.preventDefault();
+    fileInput.click();
+  }
+});
+fileInput.addEventListener('change',e=>{
+  processFile(e.target.files[0]);
+  e.target.value='';
+});
+['dragenter','dragover'].forEach(type=>{
+  dropZone.addEventListener(type,e=>{
+    e.preventDefault();
+    e.stopPropagation();
+    dropZone.classList.add('dragover');
+  });
+});
+['dragleave','drop'].forEach(type=>{
+  dropZone.addEventListener(type,e=>{
+    e.preventDefault();
+    e.stopPropagation();
+    dropZone.classList.remove('dragover');
+  });
+});
+dropZone.addEventListener('drop',e=>{
+  const files=e.dataTransfer&&e.dataTransfer.files;
+  if(files&&files.length)processFile(files[0]);
+});
+document.addEventListener('dragover',e=>e.preventDefault());
+document.addEventListener('drop',e=>e.preventDefault());
+</script>
+</body>
+</html>
